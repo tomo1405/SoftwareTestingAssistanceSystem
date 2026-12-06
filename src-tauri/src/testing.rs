@@ -60,6 +60,20 @@ for test in ElementTree.parse(sys.argv[1]).iter("testcase"):
 print(json.dumps(cases))
 "#;
 
+// mutmut collects from its working copy, which can still contain deleted tests.
+// Use the same test selection against the original project before trusting any results.
+const COLLECT_MUTATION_TESTS: &str = r#"
+import pytest
+from mutmut.configuration import config
+
+settings = config()
+raise SystemExit(pytest.main([
+    "--rootdir=.", "--collect-only", "-q", "--color=no", "--ignore=mutants",
+    *settings.pytest_add_cli_args_test_selection,
+    *settings.pytest_add_cli_args,
+]))
+"#;
+
 fn read_cases(mut command: Command, report: &Path) -> Result<Value, String> {
     let output = command
         .args(["-I", "-S", "-c", READ_JUNIT])
@@ -96,6 +110,27 @@ pub async fn run_tests(
                 .env("NO_COLOR", "1");
             command
         };
+        if matches!(mode, TestMode::Mutation) {
+            let collection = command()
+                .args(["-c", COLLECT_MUTATION_TESTS])
+                .output()
+                .map_err(|e| format!("Could not check the mutation test selection ({e})."))?;
+            if !collection.status.success() {
+                return Ok(TestResult {
+                    exit_code: collection.status.code(),
+                    elapsed_ms: start.elapsed().as_millis(),
+                    log: output_log(&collection),
+                    report: None,
+                    report_error: Some(if collection.status.code() == Some(5) {
+                        "Mutation testing requires at least one test in the current project.".into()
+                    } else {
+                        "Could not collect the tests selected for mutation testing. Check the output log.".into()
+                    }),
+                    cases: None,
+                    cases_error: None,
+                });
+            }
+        }
         let mut process = command();
         let temporary = tempfile::tempdir().map_err(|e| e.to_string())?;
         let coverage_report = temporary.path().join("coverage.json");

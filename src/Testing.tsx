@@ -167,7 +167,7 @@ export function Testing({ project, python, busy, setBusy, analysis }: JobProps &
           <h2>{{ pytest: "pytest results", coverage: "Coverage results", mutation: "Mutation results" }[last.mode]}</h2>
           <p className={last.result.exit_code === 0 ? "notice" : "error"} role="status">
             {last.result.exit_code === null ? "Process terminated"
-              : last.mode !== "mutation" && last.result.exit_code === 5 ? "No tests found"
+              : last.result.exit_code === 5 ? "No tests found"
               : last.result.exit_code === 0 ? "Completed successfully" : `Exit code ${last.result.exit_code}`}
             {" · "}{(last.result.elapsed_ms / 1000).toFixed(1)} s
           </p>
