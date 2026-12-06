@@ -11,7 +11,7 @@ export type JobProps = {
 
 type Draft = { code: string; error?: string; saved?: string };
 
-export function Generation({ project, python, busy, setBusy }: JobProps) {
+export function Generation({ project, python, busy, setBusy, serverReady }: JobProps & { serverReady: boolean }) {
   const [sources, setSources] = useState<string[]>([]);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [selected, setSelected] = useState("");
@@ -96,10 +96,10 @@ export function Generation({ project, python, busy, setBusy }: JobProps) {
     <>
       <div className="page-heading">
         <div>
-          <h1>テスト生成</h1>
+          <h2>Generation</h2>
           <p>Python ソースを選び、Qwen3.5 9B Q4_K_M で pytest の下書きを生成します。</p>
         </div>
-        <button className="primary" onClick={generate} disabled={busy || !sources.some((path) => !drafts[path] || drafts[path].error)}>
+        <button className="primary" onClick={generate} disabled={!serverReady || busy || !sources.some((path) => !drafts[path] || drafts[path].error)}>
           テストを生成
         </button>
       </div>
@@ -109,8 +109,8 @@ export function Generation({ project, python, busy, setBusy }: JobProps) {
         <section className="panel">
           <h2>対象ファイル <span className="count">{sources.length}</span></h2>
           <div className="actions">
-            <button disabled={busy} onClick={() => chooseSources(false)}>ファイルを追加</button>
-            <button disabled={busy} onClick={() => chooseSources(true)}>フォルダを追加</button>
+            <button className="directory" disabled={busy} onClick={() => chooseSources(true)}>Select directory</button>
+            <button className="file" disabled={busy} onClick={() => chooseSources(false)}>Select file</button>
           </div>
           {sources.length ? (
             <ul className="sources">

@@ -99,7 +99,7 @@ export function Testing({ project, python, busy, setBusy, analysis }: JobProps &
     <>
       <div className="page-heading">
         <div>
-          <h1>{analysis ? "品質解析" : "テスト実行"}</h1>
+          <h2>{analysis ? "Evaluation" : "Execution"}</h2>
           <p>{analysis ? "行・分岐カバレッジと、テストがコードの変化を検出する割合を計測します。" : "選択したプロジェクトで pytest を実行します。"}</p>
         </div>
         <div className="actions">

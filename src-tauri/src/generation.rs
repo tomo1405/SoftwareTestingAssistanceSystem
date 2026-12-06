@@ -72,7 +72,7 @@ fn generate(path: PathBuf, project: PathBuf) -> Result<String> {
         String::from_utf8(source).map_err(|_| "UTF-8 の Python ソースを選択してください。")?;
     let relative = path.strip_prefix(&project).unwrap_or(&path);
     let request = json!({
-        "model": "stas-qwen",
+        "model": crate::model_server::MODEL_ALIAS,
         "chat_template_kwargs": { "enable_thinking": false },
         "max_tokens": 4096,
         "temperature": 0.2,
@@ -105,8 +105,8 @@ fn generate(path: PathBuf, project: PathBuf) -> Result<String> {
             "Content-Type: application/json",
             "--data-binary",
             "@-",
-            "http://127.0.0.1:18080/v1/chat/completions",
         ])
+        .arg(crate::model_server::server_url("/v1/chat/completions"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

@@ -1,17 +1,21 @@
 import { useState } from "react";
+import { Home } from "./Home";
+import { ModelServer, type ServerStatus } from "./ModelServer";
 import { Generation } from "./Generation";
 import { Testing } from "./Testing";
 import { pickPath } from "./dialogs";
 import "./styles.css";
 
 const tabs = [
-  { id: "generation", label: "テスト生成" },
-  { id: "execution", label: "テスト実行" },
-  { id: "analysis", label: "品質解析" },
+  { id: "home", label: "Home" },
+  { id: "generation", label: "Generation" },
+  { id: "execution", label: "Execution" },
+  { id: "evaluation", label: "Evaluation" },
 ] as const;
 
 export default function App() {
-  const [tab, setTab] = useState<(typeof tabs)[number]["id"]>("generation");
+  const [tab, setTab] = useState<(typeof tabs)[number]["id"]>("home");
+  const [server, setServer] = useState<ServerStatus>({ state: "stopped" });
   const [project, setProject] = useState("");
   const [python, setPython] = useState("");
   const [busy, setBusy] = useState(false);
@@ -43,10 +47,7 @@ export default function App() {
   return (
     <div className="shell">
       <header className="topbar">
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true">✓</span>
-          <div><strong>stas</strong><small>Python テスト支援</small></div>
-        </div>
+        <h1>Software Testing Assistance System</h1>
         <nav aria-label="機能">
           {tabs.map(({ id, label }) =>
             <button key={id} className={tab === id ? "active" : ""} aria-current={tab === id ? "page" : undefined}
@@ -56,7 +57,8 @@ export default function App() {
       </header>
 
       <main>
-        <section className="settings" aria-label="プロジェクト設定">
+        <div hidden={tab !== "home"}><Home /></div>
+        <section hidden={tab === "home"} className="settings" aria-label="プロジェクト設定">
           <div className="setting">
             <label htmlFor="project">プロジェクト</label>
             <div className="input-row">
@@ -75,13 +77,14 @@ export default function App() {
           {error && <p role="alert" className="error">{error}</p>}
         </section>
 
-        <div hidden={tab !== "generation"} key={project}>
-          <Generation project={project} python={python} busy={busy} setBusy={setBusy} />
+        <div hidden={tab !== "generation"}>
+          <ModelServer status={server} setStatus={setServer} busy={busy} />
+          <Generation key={project} serverReady={server.state === "ready"} project={project} python={python} busy={busy} setBusy={setBusy} />
         </div>
         <div hidden={tab !== "execution"}>
           <Testing key={project} project={project} python={python} busy={busy} setBusy={setBusy} analysis={false} />
         </div>
-        <div hidden={tab !== "analysis"}>
+        <div hidden={tab !== "evaluation"}>
           <Testing key={project} project={project} python={python} busy={busy} setBusy={setBusy} analysis />
         </div>
       </main>
