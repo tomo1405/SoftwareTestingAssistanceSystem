@@ -21,6 +21,8 @@ pub struct TestResult {
     elapsed_ms: u128,
     log: String,
     report: Option<Value>,
+    cases: Option<Value>,
+    cases_error: Option<String>,
     report_error: Option<String>,
 }
 
@@ -36,6 +38,42 @@ pub fn python_path(path: &Path) -> Result<&Path, String> {
 fn read_report(path: &Path) -> Result<Value, String> {
     let bytes = fs::read(path).map_err(|e| format!("Could not open the report ({e})."))?;
     serde_json::from_slice(&bytes).map_err(|e| format!("Could not parse the report ({e})."))
+}
+
+// Use the project's Python standard library to read pytest's JUnit report.
+const READ_JUNIT: &str = r#"
+import json
+import sys
+from xml.etree import ElementTree
+
+cases = []
+for test in ElementTree.parse(sys.argv[1]).iter("testcase"):
+    result = next((node for node in test if node.tag in ("failure", "error", "skipped")), None)
+    cases.append({
+        "name": test.get("name", ""),
+        "suite": test.get("classname", ""),
+        "seconds": float(test.get("time", "0")),
+        "status": result.tag if result is not None else "passed",
+        "message": result.get("message", "") if result is not None else "",
+        "detail": (result.text or "") if result is not None else "",
+    })
+print(json.dumps(cases))
+"#;
+
+fn read_cases(mut command: Command, report: &Path) -> Result<Value, String> {
+    let output = command
+        .args(["-I", "-S", "-c", READ_JUNIT])
+        .arg(report)
+        .output()
+        .map_err(|e| format!("Could not read pytest results ({e})."))?;
+    if !output.status.success() {
+        return Err(format!(
+            "Could not read pytest results.\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    serde_json::from_slice(&output.stdout)
+        .map_err(|e| format!("Could not parse pytest results ({e})."))
 }
 
 #[tauri::command]
@@ -61,6 +99,7 @@ pub async fn run_tests(
         let mut process = command();
         let temporary = tempfile::tempdir().map_err(|e| e.to_string())?;
         let coverage_report = temporary.path().join("coverage.json");
+        let junit = temporary.path().join("pytest.xml");
         match mode {
             TestMode::Pytest => {
                 process.args(["-m", "pytest", "-rA", "--color=no"]);
@@ -82,10 +121,21 @@ pub async fn run_tests(
                 process.args(["-c", "from mutmut.__main__ import cli; cli()", "run"]);
             }
         }
+        if matches!(mode, TestMode::Pytest | TestMode::Coverage) {
+            process.arg(format!("--junitxml={}", junit.display()));
+        }
         let output = process
             .output()
             .map_err(|e| format!("Could not start Python ({e})."))?;
         let mut log = output_log(&output);
+        let (cases, cases_error) = if junit.is_file() {
+            match read_cases(command(), &junit) {
+                Ok(cases) => (Some(cases), None),
+                Err(error) => (None, Some(error)),
+            }
+        } else {
+            (None, None)
+        };
         let report = match mode {
             TestMode::Coverage if matches!(output.status.code(), Some(0 | 1)) => {
                 Some(read_report(&coverage_report))
@@ -124,6 +174,8 @@ pub async fn run_tests(
             log,
             report,
             report_error,
+            cases,
+            cases_error,
         })
     })
     .await

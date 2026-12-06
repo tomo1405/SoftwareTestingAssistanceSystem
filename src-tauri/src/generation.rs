@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 use std::{
     collections::BTreeSet,
     fs::{self, OpenOptions},
-    io::{Read, Write},
+    io::{BufRead, BufReader, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -57,7 +57,7 @@ pub async fn discover_sources(paths: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
     .await
 }
 
-fn generate(path: PathBuf, project: PathBuf) -> Result<String> {
+fn generate(path: PathBuf, project: PathBuf, on_chunk: impl FnMut(&str)) -> Result<String> {
     if !is_python_source(&path) || !path.is_file() {
         return Err("Select a Python source file.".into());
     }
@@ -75,6 +75,7 @@ fn generate(path: PathBuf, project: PathBuf) -> Result<String> {
         "model": crate::model_server::MODEL_ALIAS,
         "chat_template_kwargs": { "enable_thinking": false },
         "max_tokens": 4096,
+        "stream": true,
         "temperature": 0.2,
         "messages": [
             {
@@ -87,11 +88,14 @@ fn generate(path: PathBuf, project: PathBuf) -> Result<String> {
             }
         ]
     });
+    let mut diagnostics = tempfile::tempfile().map_err(|e| e.to_string())?;
+    let stderr = diagnostics.try_clone().map_err(|e| e.to_string())?;
     let mut child = Command::new("curl")
         .args([
             "--disable",
             "--silent",
             "--show-error",
+            "--no-buffer",
             "--fail-with-body",
             "--noproxy",
             "*",
@@ -109,7 +113,7 @@ fn generate(path: PathBuf, project: PathBuf) -> Result<String> {
         .arg(crate::model_server::server_url("/v1/chat/completions"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stderr(stderr)
         .spawn()
         .map_err(|e| format!("Could not start curl ({e})."))?;
     let input = child
@@ -117,23 +121,29 @@ fn generate(path: PathBuf, project: PathBuf) -> Result<String> {
         .take()
         .expect("configured piped stdin")
         .write_all(request.to_string().as_bytes());
-    let output = child.wait_with_output().map_err(|e| e.to_string())?;
-    if !output.status.success() {
-        let detail = String::from_utf8_lossy(&output.stdout);
-        let error = String::from_utf8_lossy(&output.stderr);
+    let response = read_stream(
+        BufReader::new(child.stdout.take().expect("configured piped stdout")),
+        on_chunk,
+    );
+    if response.is_err() {
+        let _ = child.kill();
+    }
+    let status = child.wait().map_err(|e| e.to_string())?;
+    let (content, finished, detail) = response?;
+    if !status.success() {
+        let mut error = String::new();
+        diagnostics
+            .seek(SeekFrom::Start(0))
+            .and_then(|_| diagnostics.read_to_string(&mut error))
+            .map_err(|e| e.to_string())?;
         return Err(format!(
             "Local generation failed. Check the model server status.\n{error}{detail}"
         ));
     }
     input.map_err(|e| e.to_string())?;
-    let body: Value = serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())?;
-    let choice = &body["choices"][0];
-    if choice["finish_reason"] != "stop" {
+    if !finished {
         return Err("The model did not finish generating the test code.".into());
     }
-    let content = choice["message"]["content"]
-        .as_str()
-        .ok_or("The model did not return test code.")?;
     let code = content.trim();
     let code = code
         .strip_prefix("```python\n")
@@ -146,9 +156,57 @@ fn generate(path: PathBuf, project: PathBuf) -> Result<String> {
     Ok(format!("{code}\n"))
 }
 
+fn read_stream(
+    reader: impl BufRead,
+    mut on_chunk: impl FnMut(&str),
+) -> Result<(String, bool, String)> {
+    let mut content = String::new();
+    let mut stopped = false;
+    let mut done = false;
+    let mut detail = String::new();
+    for line in reader.lines() {
+        let line = line.map_err(|e| e.to_string())?;
+        let Some(data) = line.strip_prefix("data:") else {
+            if !line.is_empty() && !line.starts_with(':') {
+                detail.push_str(&line);
+                detail.push('\n');
+            }
+            continue;
+        };
+        if data.trim() == "[DONE]" {
+            done = true;
+            continue;
+        }
+        let body: Value = serde_json::from_str(data.trim())
+            .map_err(|e| format!("Could not read the model stream ({e})."))?;
+        if let Some(error) = body["error"].as_object() {
+            return Err(format!(
+                "The model server returned an error: {}",
+                json!(error)
+            ));
+        }
+        let choice = &body["choices"][0];
+        if let Some(chunk) = choice["delta"]["content"].as_str() {
+            content.push_str(chunk);
+            on_chunk(chunk);
+        }
+        stopped |= choice["finish_reason"] == "stop";
+    }
+    Ok((content, stopped && done, detail))
+}
+
 #[tauri::command]
-pub async fn generate_test(path: PathBuf, project: PathBuf) -> Result<String> {
-    crate::worker(move || generate(path, project)).await
+pub async fn generate_test(
+    path: PathBuf,
+    project: PathBuf,
+    on_chunk: tauri::ipc::Channel<String>,
+) -> Result<String> {
+    crate::worker(move || {
+        generate(path, project, |chunk| {
+            let _ = on_chunk.send(chunk.to_owned());
+        })
+    })
+    .await
 }
 
 #[tauri::command]
@@ -217,4 +275,29 @@ pub async fn save_test(path: PathBuf, code: String, python: PathBuf) -> Result<(
         Ok(())
     })
     .await
+}
+
+#[cfg(test)]
+mod stream_tests {
+    use super::*;
+
+    #[test]
+    fn streams_code_and_requires_a_complete_response() {
+        let chunks = concat!(
+            "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"internal\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"def test_case():\\n\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"    assert True\\n\"}}]}\n\n",
+            "data: {\"choices\":[{\"finish_reason\":\"stop\"}]}\n\n",
+        );
+        let (content, complete, _) = read_stream(chunks.as_bytes(), |_| {}).unwrap();
+        assert!(!complete);
+        assert_eq!(content, "def test_case():\n    assert True\n");
+        let response = format!("{chunks}data: [DONE]\n");
+        let mut preview = Vec::new();
+        let (content, complete, _) =
+            read_stream(response.as_bytes(), |chunk| preview.push(chunk.to_owned())).unwrap();
+        assert!(complete);
+        assert_eq!(preview.len(), 2);
+        assert_eq!(preview.concat(), content);
+    }
 }

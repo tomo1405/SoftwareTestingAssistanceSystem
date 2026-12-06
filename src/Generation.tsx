@@ -1,6 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export type JobProps = {
   project: string;
@@ -9,13 +9,45 @@ export type JobProps = {
   setBusy: (busy: boolean) => void;
 };
 
+type GenerationProgress = { path: string; completed: number; total: number; code: string; startedAt: number };
+
+function LiveGeneration({ progress }: { progress: GenerationProgress }) {
+  const preview = useRef<HTMLPreElement>(null);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    const target = preview.current;
+    if (target) target.scrollTop = target.scrollHeight;
+  }, [progress.code]);
+
+  const name = progress.path.split("/").slice(-1)[0];
+  const seconds = Math.max(0, Math.floor((now - progress.startedAt) / 1000));
+  return (
+    <section className="live-generation" aria-label="Generation progress">
+      <div className="panel-heading">
+        <strong>{progress.completed} of {progress.total} files processed</strong>
+        <span>{seconds} s elapsed</span>
+      </div>
+      <progress aria-label="Files processed" value={progress.completed} max={progress.total} />
+      <p role="status">{progress.code ? "Writing tests for" : "Waiting for the first output from"} <strong>{name}</strong></p>
+      <pre ref={preview} className="log live-code" aria-label="Live test code" tabIndex={0}>
+        {progress.code || "Generated code will appear here as it arrives."}
+      </pre>
+    </section>
+  );
+}
+
 type Draft = { code: string; error?: string; saved?: string };
 
 export function Generation({ project, python, busy, setBusy, serverReady }: JobProps & { serverReady: boolean }) {
   const [sources, setSources] = useState<string[]>([]);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [selected, setSelected] = useState("");
-  const [progress, setProgress] = useState("");
+  const [progress, setProgress] = useState<GenerationProgress | null>(null);
+  const [summary, setSummary] = useState("");
   const [error, setError] = useState("");
   const draft = drafts[selected];
 
@@ -56,11 +88,20 @@ export function Generation({ project, python, busy, setBusy, serverReady }: JobP
     const pending = sources.filter((path) => !drafts[path] || drafts[path].error);
     setBusy(true);
     setError("");
+    setSummary("");
+    const startedAt = Date.now();
+    let generated = 0;
     try {
       for (const [index, path] of pending.entries()) {
-        setProgress(`Generating ${index + 1} / ${pending.length}`);
+        setSelected(path);
+        setProgress({ path, completed: index, total: pending.length, code: "", startedAt });
+        const onChunk = new Channel<string>();
+        onChunk.onmessage = (chunk) => {
+          setProgress((current) => current?.path === path ? { ...current, code: current.code + chunk } : current);
+        };
         try {
-          const code = await invoke<string>("generate_test", { path, project });
+          const code = await invoke<string>("generate_test", { path, project, onChunk });
+          generated += 1;
           setDrafts((existing) => ({ ...existing, [path]: { code } }));
         } catch (failure) {
           setDrafts((existing) => ({ ...existing, [path]: { code: "", error: String(failure) } }));
@@ -68,7 +109,9 @@ export function Generation({ project, python, busy, setBusy, serverReady }: JobP
       }
     } finally {
       setBusy(false);
-      setProgress("");
+      setProgress(null);
+      const failed = pending.length - generated;
+      setSummary(`${generated} ${generated === 1 ? "draft" : "drafts"} generated${failed ? ` · ${failed} failed` : ""}`);
     }
   }
 
@@ -103,7 +146,8 @@ export function Generation({ project, python, busy, setBusy, serverReady }: JobP
           Generate tests
         </button>
       </div>
-      {progress && <p role="status" className="notice">{progress}</p>}
+      {progress && <LiveGeneration progress={progress} />}
+      {!progress && summary && <p role="status" className="notice">{summary}</p>}
       {error && <p role="alert" className="error">{error}</p>}
       <div className="generation-layout">
         <section className="panel">
@@ -116,7 +160,7 @@ export function Generation({ project, python, busy, setBusy, serverReady }: JobP
             <ul className="sources">
               {sources.map((path) => {
                 const name = path.split("/").slice(-1)[0];
-                const status = drafts[path]?.error ? "Failed" : drafts[path]?.saved ? "Saved" : drafts[path] ? "Draft" : "Pending";
+                const status = progress?.path === path ? "Generating…" : drafts[path]?.error ? "Failed" : drafts[path]?.saved ? "Saved" : drafts[path] ? "Draft" : "Pending";
                 return <li key={path} className={selected === path ? "selected" : ""}>
                   <button className="source" title={path} aria-pressed={selected === path} onClick={() => { setSelected(path); setError(""); }}>
                     <strong>{name}</strong><small>{path}</small><small>{status}</small>
