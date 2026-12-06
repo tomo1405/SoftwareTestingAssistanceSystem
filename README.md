@@ -12,7 +12,7 @@ brew install llama.cpp
 npm run tauri dev
 ```
 
-Test generation requires `qwen3.5-9b-Q4_K_M.gguf`. Place it in `models/` or select it in **Generation**. The model file is excluded from Git. You can also select the `llama-server` executable in **Generation** if you installed it from the [official llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases).
+Test generation requires `qwen3.5-9b-Q4_K_M.gguf`. Place it in `models/` or select it in **Generation**. The model file is excluded from Git. You can also select the `llama-server` executable in **Generation** if you installed it from the [official llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases). For a checkout-local installation, extract the release files into `runtime.local/` so that `runtime.local/llama-server` and its libraries are together. stas detects this location automatically.
 
 In your Python project, install its dependencies and the test tools in a virtual environment.
 

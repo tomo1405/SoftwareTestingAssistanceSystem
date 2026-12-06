@@ -41,6 +41,11 @@ impl ModelServer {
     }
 
     fn start(&self, executable: &Path, model: &Path) -> Result<(), String> {
+        let executable = if executable == Path::new("llama-server") {
+            default_executable()
+        } else {
+            executable.to_owned()
+        };
         let mut running = self.0.lock().map_err(|e| e.to_string())?;
         if let Some(process) = running.as_mut()
             && process
@@ -66,7 +71,7 @@ impl ModelServer {
         let log = tempfile::tempfile().map_err(|e| e.to_string())?;
         let stdout = log.try_clone().map_err(|e| e.to_string())?;
         let stderr = log.try_clone().map_err(|e| e.to_string())?;
-        let child = Command::new(executable)
+        let child = Command::new(&executable)
             .arg("--model")
             .arg(model)
             .args([
@@ -86,7 +91,11 @@ impl ModelServer {
             .stderr(stderr)
             .spawn()
             .map_err(|e| {
-                format!("Could not start llama-server. Check the executable path.\n{e}")
+                if e.kind() == std::io::ErrorKind::NotFound {
+                    format!("Could not find {}. Install llama.cpp or select its llama-server executable with Browse.", executable.display())
+                } else {
+                    format!("Could not start {} ({e}).", executable.display())
+                }
             })?;
         *running = Some(ServerProcess { child, log });
         Ok(())
@@ -147,26 +156,38 @@ pub enum ServerStatus {
     Failed { detail: String },
 }
 
-#[tauri::command]
-pub fn model_server_defaults() -> ServerDefaults {
-    let executable = [
-        "/opt/homebrew/bin/llama-server",
-        "/usr/local/bin/llama-server",
-    ]
-    .into_iter()
-    .map(PathBuf::from)
-    .find(|path| path.is_file())
-    .unwrap_or_else(|| PathBuf::from("llama-server"));
-    let model = std::env::current_dir()
+fn find_project_file(relative_path: &Path) -> Option<PathBuf> {
+    std::env::current_dir()
         .ok()
         .into_iter()
         .chain(std::env::current_exe().ok())
         .find_map(|path| {
             path.ancestors()
-                .map(|dir| dir.join("models").join(MODEL_NAME))
+                .map(|dir| dir.join(relative_path))
                 .find(|file| file.is_file())
-        });
-    ServerDefaults { executable, model }
+        })
+}
+
+fn default_executable() -> PathBuf {
+    find_project_file(Path::new("runtime.local/llama-server"))
+        .or_else(|| {
+            [
+                "/opt/homebrew/bin/llama-server",
+                "/usr/local/bin/llama-server",
+            ]
+            .into_iter()
+            .map(PathBuf::from)
+            .find(|path| path.is_file())
+        })
+        .unwrap_or_else(|| PathBuf::from("llama-server"))
+}
+
+#[tauri::command]
+pub fn model_server_defaults() -> ServerDefaults {
+    ServerDefaults {
+        executable: default_executable(),
+        model: find_project_file(&Path::new("models").join(MODEL_NAME)),
+    }
 }
 
 #[tauri::command]

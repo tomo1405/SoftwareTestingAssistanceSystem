@@ -19,7 +19,7 @@ export function ModelServer({ status, setStatus, busy }: {
 
   useEffect(() => {
     invoke<{ executable: string; model: string | null }>("model_server_defaults").then((defaults) => {
-      setExecutable((value) => value || defaults.executable);
+      setExecutable((value) => value && value !== "llama-server" ? value : defaults.executable);
       setModel((value) => value || defaults.model || "");
     }).catch((failure) => setError(String(failure)));
   }, []);
