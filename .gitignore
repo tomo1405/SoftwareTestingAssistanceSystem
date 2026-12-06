@@ -24,3 +24,7 @@ dist-ssr
 *.sw?
 
 MEMO.md
+
+# Local model weights and Python environments
+*.gguf
+.venv/
