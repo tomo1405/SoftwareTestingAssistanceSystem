@@ -1,106 +1,149 @@
-import { homeDir } from '@tauri-apps/api/path';
-import { open } from '@tauri-apps/plugin-dialog';
-import { useState } from 'react';
+import { invoke } from "@tauri-apps/api/core";
+import { open, save } from "@tauri-apps/plugin-dialog";
+import { useState } from "react";
 
-type SelectionType = "directory" | "file";
+export type JobProps = {
+  project: string;
+  python: string;
+  busy: boolean;
+  setBusy: (busy: boolean) => void;
+};
 
-const getPaths = async (selectionType: SelectionType): Promise<string[] | null> => {
-    const home = await homeDir();
+type Draft = { code: string; error?: string; saved?: string };
 
-    return await open({
-        title: `Select ${selectionType}`,
-        defaultPath: home,
-        directory: selectionType === "directory",
+export function Generation({ project, python, busy, setBusy }: JobProps) {
+  const [sources, setSources] = useState<string[]>([]);
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const [selected, setSelected] = useState("");
+  const [progress, setProgress] = useState("");
+  const [error, setError] = useState("");
+  const draft = drafts[selected];
+
+  async function chooseSources(directory: boolean) {
+    setError("");
+    setBusy(true);
+    try {
+      const selection = await open({
+        title: directory ? "ソースディレクトリを選択" : "Python ファイルを選択",
+        defaultPath: project || undefined,
         multiple: true,
-        recursive: selectionType === "file",
+        directory,
+        filters: directory ? undefined : [{ name: "Python", extensions: ["py"] }],
+      });
+      if (!selection?.length) return;
+      const found = await invoke<string[]>("discover_sources", { paths: selection });
+      if (!found.length) throw new Error("生成対象の Python ソースが見つかりませんでした。");
+      setSources((existing) => [...new Set([...existing, ...found])]);
+      setSelected((existing) => existing || found[0]);
+    } catch (failure) {
+      setError(String(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function removeSource(source: string) {
+    setSources(sources.filter((path) => path !== source));
+    setDrafts((existing) => {
+      const next = { ...existing };
+      delete next[source];
+      return next;
     });
-};
+    if (selected === source) setSelected(sources.find((path) => path !== source) ?? "");
+  }
 
-export const Generation = () => {
-    const [directories, setDirectories] = useState<string[]>([]);
-    const [files, setFiles] = useState<string[]>([]);
-    const [isChecked, setIsChecked] = useState<string[]>([]);
-
-    const handleGetPaths = async (selectionType: SelectionType) => {
-        const selectedPaths: string[] | null = await getPaths(selectionType);
-
-        if (selectedPaths === null) return;
-
-        if (selectionType === "directory") {
-            setDirectories(prev => [...new Set([...prev, ...selectedPaths])]);
-        } else {
-            setFiles(prev => [...new Set([...prev, ...selectedPaths])]);
+  async function generate() {
+    const pending = sources.filter((path) => !drafts[path] || drafts[path].error);
+    setBusy(true);
+    setError("");
+    try {
+      for (const [index, path] of pending.entries()) {
+        setProgress(`生成中 ${index + 1} / ${pending.length}`);
+        try {
+          const code = await invoke<string>("generate_test", { path, project });
+          setDrafts((existing) => ({ ...existing, [path]: { code } }));
+        } catch (failure) {
+          setDrafts((existing) => ({ ...existing, [path]: { code: "", error: String(failure) } }));
         }
-    };
+      }
+    } finally {
+      setBusy(false);
+      setProgress("");
+    }
+  }
 
-    const handleCheckbox = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const { value, checked } = e.target;
+  async function saveDraft() {
+    setError("");
+    setBusy(true);
+    try {
+      const suggested = await invoke<string>("suggest_test_path", { path: selected, project });
+      const path = await save({
+        title: "生成したテストを保存",
+        defaultPath: suggested,
+        filters: [{ name: "Python", extensions: ["py"] }],
+      });
+      if (!path) return;
+      await invoke("save_test", { path, code: draft.code, python });
+      setDrafts((existing) => ({ ...existing, [selected]: { ...draft, saved: path } }));
+    } catch (failure) {
+      setError(String(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
 
-        setIsChecked((prev) =>
-            checked
-                ? [...prev, value]
-                : prev.filter(item => item !== value)
-        );
-    };
-
-    return (
-        <div className="bg-white mx-[20%] my-5 p-3">
-            <h1 className="text-2xl font-bold">Generation</h1>
-            <hr className="border-black" />
-
-            {/* テストを生成したいファイルが含まれるファイル / ディレクトリを選択する */}
-            {/* ディレクトリ選択 */}
-            <div className="flex items-center m-2 gap-2">
-                <button className="bg-yellow-500 text-white p-1 rounded" onClick={() => handleGetPaths("directory")}>
-                    Select directory
-                </button>
-
-                {/* ファイル選択 */}
-                <button className="bg-sky-500 text-white p-1 rounded" onClick={() => handleGetPaths("file")}>
-                    Select file
-                </button>
-
-                <button className="bg-red-500 text-white p-1 rounded ml-auto">
-                    Delete
-                </button>
-            </div>
-
-            {/* 選択したディレクトリの一覧を表示 */}
-            {/* TODO: ディレクトリの選択を解除できるようにする */}
-            <h2 className="font-bold">Directories ({directories.length})</h2>
-            {
-                directories.length !== 0
-                    ? (
-                        <ul className="max-h-96 overflow-y-auto border rounded">
-                            <details>
-                                <summary className="m-1">Selected</summary>
-                                {directories.map(directory => (
-                                    <label key={directory}>
-                                        <li className="px-3 py-2 border-b break-all hover:bg-gray-100">
-                                            <input
-                                                type="checkbox"
-                                                value={directory}
-                                                checked={isChecked.includes(directory)}
-                                                className="m-1 w-4 h-4 border border-default-medium rounded-xs bg-neutral-secondary-medium focus:ring-2 focus:ring-brand-soft"
-                                                onChange={handleCheckbox}
-                                            />
-                                            {directory}
-                                        </li>
-                                    </label>
-                                ))}
-                            </details>
-                        </ul>)
-                    : ""
-            }
-
-            {isChecked.map(item => (
-                <p key={item}>{item}</p>
-            ))}
-
-            {/* 選択したファイルの一覧を表示 */}
-            {/* TODO: ファイルの選択を解除できるようにする */}
-
-
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <h1>テスト生成</h1>
+          <p>Python ソースを選び、Qwen3.5 9B Q4_K_M で pytest の下書きを生成します。</p>
         </div>
-    );
-};
+        <button className="primary" onClick={generate} disabled={busy || !sources.some((path) => !drafts[path] || drafts[path].error)}>
+          テストを生成
+        </button>
+      </div>
+      {progress && <p role="status" className="notice">{progress}</p>}
+      {error && <p role="alert" className="error">{error}</p>}
+      <div className="generation-layout">
+        <section className="panel">
+          <h2>対象ファイル <span className="count">{sources.length}</span></h2>
+          <div className="actions">
+            <button disabled={busy} onClick={() => chooseSources(false)}>ファイルを追加</button>
+            <button disabled={busy} onClick={() => chooseSources(true)}>フォルダを追加</button>
+          </div>
+          {sources.length ? (
+            <ul className="sources">
+              {sources.map((path) => {
+                const name = path.split("/").slice(-1)[0];
+                const status = drafts[path]?.error ? "生成失敗" : drafts[path]?.saved ? "保存済み" : drafts[path] ? "下書き" : "未生成";
+                return <li key={path} className={selected === path ? "selected" : ""}>
+                  <button className="source" title={path} aria-pressed={selected === path} onClick={() => { setSelected(path); setError(""); }}>
+                    <strong>{name}</strong><small>{path}</small><small>{status}</small>
+                  </button>
+                  <button className="remove" disabled={busy} aria-label={`${name} を除外`} onClick={() => removeSource(path)}>×</button>
+                </li>;
+              })}
+            </ul>
+          ) : <p className="empty">ファイルまたはフォルダを追加してください。</p>}
+        </section>
+        <section className="panel">
+          <div className="panel-heading">
+            <h2><label htmlFor="draft">テストの下書き</label></h2>
+            <button className="primary" disabled={busy || !draft?.code.trim() || !python.trim()} onClick={saveDraft}>名前を付けて保存</button>
+          </div>
+          {draft?.error ? <pre className="error" role="alert">{draft.error}</pre>
+            : draft ? (
+              <>
+                <textarea id="draft" spellCheck={false} disabled={busy} value={draft.code} onChange={(event) =>
+                  setDrafts((existing) => ({ ...existing, [selected]: { code: event.target.value } }))
+                } />
+                {draft.saved && <p className="notice" role="status">保存先 {draft.saved}</p>}
+                {!python.trim() && <p>保存前の構文チェックには Python 実行ファイルの設定が必要です。</p>}
+              </>
+            ) : <div className="empty preview">生成されたコードをここで確認・編集できます。</div>}
+        </section>
+      </div>
+    </>
+  );
+}
