@@ -24,7 +24,7 @@ export default function App() {
   async function chooseProject() {
     setError("");
     try {
-      const selected = await pickPath(true, "Python プロジェクトを選択");
+      const selected = await pickPath(true, "Select a Python project");
       if (selected && selected !== project) {
         setProject(selected);
         setPython(selected + "/.venv/bin/python");
@@ -37,7 +37,7 @@ export default function App() {
   async function choosePython() {
     setError("");
     try {
-      const selected = await pickPath(false, "Python 実行ファイルを選択");
+      const selected = await pickPath(false, "Select a Python executable");
       if (selected) setPython(selected);
     } catch (failure) {
       setError(String(failure));
@@ -48,7 +48,7 @@ export default function App() {
     <div className="shell">
       <header className="topbar">
         <h1>Software Testing Assistance System</h1>
-        <nav aria-label="機能">
+        <nav aria-label="Main navigation">
           {tabs.map(({ id, label }) =>
             <button key={id} className={tab === id ? "active" : ""} aria-current={tab === id ? "page" : undefined}
               onClick={() => setTab(id)}>{label}</button>
@@ -58,20 +58,20 @@ export default function App() {
 
       <main>
         <div hidden={tab !== "home"}><Home /></div>
-        <section hidden={tab === "home"} className="settings" aria-label="プロジェクト設定">
+        <section hidden={tab === "home"} className="settings" aria-label="Project settings">
           <div className="setting">
-            <label htmlFor="project">プロジェクト</label>
+            <label htmlFor="project">Project</label>
             <div className="input-row">
-              <input id="project" value={project} placeholder="Python プロジェクトを選択" readOnly />
-              <button onClick={chooseProject} disabled={busy}>選択</button>
+              <input id="project" value={project} placeholder="Select a Python project" readOnly />
+              <button onClick={chooseProject} disabled={busy}>Select</button>
             </div>
           </div>
           <div className="setting">
-            <label htmlFor="python">Python 実行ファイル</label>
+            <label htmlFor="python">Python executable</label>
             <div className="input-row">
               <input id="python" value={python} placeholder="/path/to/.venv/bin/python"
                 disabled={busy} onChange={(event) => setPython(event.target.value)} />
-              <button onClick={choosePython} disabled={busy}>参照</button>
+              <button onClick={choosePython} disabled={busy}>Browse</button>
             </div>
           </div>
           {error && <p role="alert" className="error">{error}</p>}

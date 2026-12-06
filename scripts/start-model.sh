@@ -4,7 +4,7 @@ set -eu
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 model="$root/models/qwen3.5-9b-Q4_K_M.gguf"
 if [ ! -f "$model" ]; then
-    echo "GGUF が見つかりません: $model" >&2
+    echo "GGUF file not found at $model" >&2
     exit 1
 fi
 

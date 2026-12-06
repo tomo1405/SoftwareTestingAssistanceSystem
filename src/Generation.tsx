@@ -24,7 +24,7 @@ export function Generation({ project, python, busy, setBusy, serverReady }: JobP
     setBusy(true);
     try {
       const selection = await open({
-        title: directory ? "ソースディレクトリを選択" : "Python ファイルを選択",
+        title: directory ? "Select source directories" : "Select Python files",
         defaultPath: project || undefined,
         multiple: true,
         directory,
@@ -32,7 +32,7 @@ export function Generation({ project, python, busy, setBusy, serverReady }: JobP
       });
       if (!selection?.length) return;
       const found = await invoke<string[]>("discover_sources", { paths: selection });
-      if (!found.length) throw new Error("生成対象の Python ソースが見つかりませんでした。");
+      if (!found.length) throw new Error("No Python source files found.");
       setSources((existing) => [...new Set([...existing, ...found])]);
       setSelected((existing) => existing || found[0]);
     } catch (failure) {
@@ -58,7 +58,7 @@ export function Generation({ project, python, busy, setBusy, serverReady }: JobP
     setError("");
     try {
       for (const [index, path] of pending.entries()) {
-        setProgress(`生成中 ${index + 1} / ${pending.length}`);
+        setProgress(`Generating ${index + 1} / ${pending.length}`);
         try {
           const code = await invoke<string>("generate_test", { path, project });
           setDrafts((existing) => ({ ...existing, [path]: { code } }));
@@ -78,7 +78,7 @@ export function Generation({ project, python, busy, setBusy, serverReady }: JobP
     try {
       const suggested = await invoke<string>("suggest_test_path", { path: selected, project });
       const path = await save({
-        title: "生成したテストを保存",
+        title: "Save generated test",
         defaultPath: suggested,
         filters: [{ name: "Python", extensions: ["py"] }],
       });
@@ -97,17 +97,17 @@ export function Generation({ project, python, busy, setBusy, serverReady }: JobP
       <div className="page-heading">
         <div>
           <h2>Generation</h2>
-          <p>Python ソースを選び、Qwen3.5 9B Q4_K_M で pytest の下書きを生成します。</p>
+          <p>Select Python source files to generate pytest drafts with Qwen3.5 9B Q4_K_M.</p>
         </div>
         <button className="primary" onClick={generate} disabled={!serverReady || busy || !sources.some((path) => !drafts[path] || drafts[path].error)}>
-          テストを生成
+          Generate tests
         </button>
       </div>
       {progress && <p role="status" className="notice">{progress}</p>}
       {error && <p role="alert" className="error">{error}</p>}
       <div className="generation-layout">
         <section className="panel">
-          <h2>対象ファイル <span className="count">{sources.length}</span></h2>
+          <h2>Source files <span className="count">{sources.length}</span></h2>
           <div className="actions">
             <button className="directory" disabled={busy} onClick={() => chooseSources(true)}>Select directory</button>
             <button className="file" disabled={busy} onClick={() => chooseSources(false)}>Select file</button>
@@ -116,21 +116,21 @@ export function Generation({ project, python, busy, setBusy, serverReady }: JobP
             <ul className="sources">
               {sources.map((path) => {
                 const name = path.split("/").slice(-1)[0];
-                const status = drafts[path]?.error ? "生成失敗" : drafts[path]?.saved ? "保存済み" : drafts[path] ? "下書き" : "未生成";
+                const status = drafts[path]?.error ? "Failed" : drafts[path]?.saved ? "Saved" : drafts[path] ? "Draft" : "Pending";
                 return <li key={path} className={selected === path ? "selected" : ""}>
                   <button className="source" title={path} aria-pressed={selected === path} onClick={() => { setSelected(path); setError(""); }}>
                     <strong>{name}</strong><small>{path}</small><small>{status}</small>
                   </button>
-                  <button className="remove" disabled={busy} aria-label={`${name} を除外`} onClick={() => removeSource(path)}>×</button>
+                  <button className="remove" disabled={busy} aria-label={`Remove ${name}`} onClick={() => removeSource(path)}>×</button>
                 </li>;
               })}
             </ul>
-          ) : <p className="empty">ファイルまたはフォルダを追加してください。</p>}
+          ) : <p className="empty">Add files or directories to get started.</p>}
         </section>
         <section className="panel">
           <div className="panel-heading">
-            <h2><label htmlFor="draft">テストの下書き</label></h2>
-            <button className="primary" disabled={busy || !draft?.code.trim() || !python.trim()} onClick={saveDraft}>名前を付けて保存</button>
+            <h2><label htmlFor="draft">Test draft</label></h2>
+            <button className="primary" disabled={busy || !draft?.code.trim() || !python.trim()} onClick={saveDraft}>Save as</button>
           </div>
           {draft?.error ? <pre className="error" role="alert">{draft.error}</pre>
             : draft ? (
@@ -138,10 +138,10 @@ export function Generation({ project, python, busy, setBusy, serverReady }: JobP
                 <textarea id="draft" spellCheck={false} disabled={busy} value={draft.code} onChange={(event) =>
                   setDrafts((existing) => ({ ...existing, [selected]: { code: event.target.value } }))
                 } />
-                {draft.saved && <p className="notice" role="status">保存先 {draft.saved}</p>}
-                {!python.trim() && <p>保存前の構文チェックには Python 実行ファイルの設定が必要です。</p>}
+                {draft.saved && <p className="notice" role="status">Saved to {draft.saved}</p>}
+                {!python.trim() && <p>Select a Python executable to check syntax before saving.</p>}
               </>
-            ) : <div className="empty preview">生成されたコードをここで確認・編集できます。</div>}
+            ) : <div className="empty preview">Review and edit the generated code here.</div>}
         </section>
       </div>
     </>

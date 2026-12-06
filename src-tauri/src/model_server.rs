@@ -53,15 +53,15 @@ impl ModelServer {
         }
         *running = None;
         if model.file_name().is_none_or(|name| name != MODEL_NAME) || !model.is_file() {
-            return Err(format!("{MODEL_NAME} を選択してください。"));
+            return Err(format!("Select {MODEL_NAME}."));
         }
         if executable != Path::new("llama-server")
             && (!executable.is_absolute() || !executable.is_file())
         {
-            return Err("llama-server の実行ファイルを選択してください。".into());
+            return Err("Select the llama-server executable.".into());
         }
         let port = TcpListener::bind((HOST, PORT))
-            .map_err(|e| format!("ポート {PORT} を使えません: {e}"))?;
+            .map_err(|e| format!("Port {PORT} is unavailable ({e})."))?;
         drop(port);
         let log = tempfile::tempfile().map_err(|e| e.to_string())?;
         let stdout = log.try_clone().map_err(|e| e.to_string())?;
@@ -86,7 +86,7 @@ impl ModelServer {
             .stderr(stderr)
             .spawn()
             .map_err(|e| {
-                format!("llama-server を起動できません。実行ファイルを確認してください。\n{e}")
+                format!("Could not start llama-server. Check the executable path.\n{e}")
             })?;
         *running = Some(ServerProcess { child, log });
         Ok(())
@@ -122,7 +122,7 @@ impl ModelServer {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
-            .map_err(|e| format!("curl を起動できません: {e}"))?
+            .map_err(|e| format!("Could not start curl ({e})."))?
             .success();
         Ok(if ready {
             ServerStatus::Ready

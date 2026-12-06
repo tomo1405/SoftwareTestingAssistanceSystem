@@ -29,13 +29,13 @@ pub fn python_path(path: &Path) -> Result<&Path, String> {
     if path.is_absolute() && path.is_file() {
         Ok(path)
     } else {
-        Err("対象プロジェクトの Python 実行ファイルを指定してください。".into())
+        Err("Select the Python executable for the project.".into())
     }
 }
 
 fn read_report(path: &Path) -> Result<Value, String> {
-    let bytes = fs::read(path).map_err(|e| format!("レポートを取得できません: {e}"))?;
-    serde_json::from_slice(&bytes).map_err(|e| format!("レポートを読み取れません: {e}"))
+    let bytes = fs::read(path).map_err(|e| format!("Could not open the report ({e})."))?;
+    serde_json::from_slice(&bytes).map_err(|e| format!("Could not parse the report ({e})."))
 }
 
 #[tauri::command]
@@ -46,7 +46,7 @@ pub async fn run_tests(
 ) -> Result<TestResult, String> {
     crate::worker(move || {
         if !project.is_absolute() || !project.is_dir() {
-            return Err("Python プロジェクトのディレクトリを選択してください。".into());
+            return Err("Select the Python project directory.".into());
         }
         let python = python_path(&python)?;
         let start = Instant::now();
@@ -84,7 +84,7 @@ pub async fn run_tests(
         }
         let output = process
             .output()
-            .map_err(|e| format!("Python を起動できません: {e}"))?;
+            .map_err(|e| format!("Could not start Python ({e})."))?;
         let mut log = output_log(&output);
         let report = match mode {
             TestMode::Coverage if matches!(output.status.code(), Some(0 | 1)) => {
@@ -98,7 +98,7 @@ pub async fn run_tests(
                         "export-cicd-stats",
                     ])
                     .output()
-                    .map_err(|e| format!("mutmut の集計を起動できません: {e}"))?;
+                    .map_err(|e| format!("Could not start the mutmut report export ({e})."))?;
                 log.push_str(&output_log(&export));
                 let stats = project.join("mutants/mutmut-cicd-stats.json");
                 Some(
@@ -107,7 +107,7 @@ pub async fn run_tests(
                     {
                         read_report(&stats)
                     } else {
-                        Err("mutmut の集計結果がありません。出力ログを確認してください。".into())
+                        Err("The mutmut report is unavailable. Check the output log.".into())
                     },
                 )
             }

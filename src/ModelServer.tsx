@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 export type ServerStatus = { state: "stopped" | "starting" | "ready" } | { state: "failed"; detail: string };
 
-const labels = { stopped: "停止中", starting: "モデル読み込み中…", ready: "生成可能", failed: "起動に失敗しました" };
+const labels = { stopped: "Stopped", starting: "Loading model…", ready: "Ready", failed: "Startup failed" };
 
 export function ModelServer({ status, setStatus, busy }: {
   status: ServerStatus;
@@ -48,7 +48,7 @@ export function ModelServer({ status, setStatus, busy }: {
     setError("");
     try {
       const path = await open({
-        title: isModel ? "Qwen3.5 9B Q4_K_M の GGUF を選択" : "llama-server 実行ファイルを選択",
+        title: isModel ? "Select the Qwen3.5 9B Q4_K_M GGUF" : "Select the llama-server executable",
         filters: isModel ? [{ name: "GGUF", extensions: ["gguf"] }] : undefined,
         multiple: false,
       });
@@ -92,19 +92,19 @@ export function ModelServer({ status, setStatus, busy }: {
         </button>
       </div>
       <div className="setting">
-        <label htmlFor="llama-executable">実行ファイル</label>
+        <label htmlFor="llama-executable">Executable</label>
         <div className="input-row">
           <input id="llama-executable" value={executable} disabled={busy || running || pending}
             onChange={(event) => setExecutable(event.target.value)} />
-          <button onClick={() => choose(false)} disabled={busy || running || pending}>参照</button>
+          <button onClick={() => choose(false)} disabled={busy || running || pending}>Browse</button>
         </div>
       </div>
       <div className="setting">
-        <label htmlFor="gguf">モデル</label>
+        <label htmlFor="gguf">Model</label>
         <div className="input-row">
           <input id="gguf" value={model} placeholder="qwen3.5-9b-Q4_K_M.gguf" disabled={busy || running || pending}
             onChange={(event) => setModel(event.target.value)} />
-          <button onClick={() => choose(true)} disabled={busy || running || pending}>参照</button>
+          <button onClick={() => choose(true)} disabled={busy || running || pending}>Browse</button>
         </div>
       </div>
       {error && <pre className="error" role="alert">{error}</pre>}

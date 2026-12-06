@@ -38,12 +38,12 @@ function Coverage({ report }: { report: CoverageReport }) {
   return (
     <>
       <dl className="metrics">
-        <div><dt>行カバレッジ</dt><dd>{percent(totals.covered_lines, totals.num_statements)}</dd></div>
-        <div><dt>分岐カバレッジ</dt><dd>{percent(totals.covered_branches, totals.num_branches)}</dd></div>
+        <div><dt>Line coverage</dt><dd>{percent(totals.covered_lines, totals.num_statements)}</dd></div>
+        <div><dt>Branch coverage</dt><dd>{percent(totals.covered_branches, totals.num_branches)}</dd></div>
       </dl>
       <div className="table-wrap">
         <table>
-          <thead><tr><th scope="col">ファイル</th><th scope="col">行</th><th scope="col">分岐</th></tr></thead>
+          <thead><tr><th scope="col">File</th><th scope="col">Lines</th><th scope="col">Branches</th></tr></thead>
           <tbody>{Object.entries(report.files).map(([path, { summary }]) =>
             <tr key={path}><td>{path}</td><td>{percent(summary.covered_lines, summary.num_statements)}</td>
               <td>{percent(summary.covered_branches, summary.num_branches)}</td></tr>
@@ -59,16 +59,16 @@ function Mutation({ report }: { report: MutationReport }) {
   return (
     <>
       <dl className="metrics">
-        <div><dt>ミューテーションスコア</dt><dd>{percent(report.killed + report.timeout, measured)}</dd></div>
-        <div><dt>検出</dt><dd>{report.killed}</dd></div>
-        <div><dt>生存</dt><dd>{report.survived}</dd></div>
-        <div><dt>テストなし</dt><dd>{report.no_tests}</dd></div>
-        <div><dt>時間切れ</dt><dd>{report.timeout}</dd></div>
-        <div><dt>スキップ</dt><dd>{report.skipped}</dd></div>
-        <div><dt>疑わしい結果</dt><dd>{report.suspicious}</dd></div>
-        {Boolean(report.segfault) && <div><dt>異常終了</dt><dd>{report.segfault}</dd></div>}
+        <div><dt>Mutation score</dt><dd>{percent(report.killed + report.timeout, measured)}</dd></div>
+        <div><dt>Killed</dt><dd>{report.killed}</dd></div>
+        <div><dt>Survived</dt><dd>{report.survived}</dd></div>
+        <div><dt>No tests</dt><dd>{report.no_tests}</dd></div>
+        <div><dt>Timed out</dt><dd>{report.timeout}</dd></div>
+        <div><dt>Skipped</dt><dd>{report.skipped}</dd></div>
+        <div><dt>Suspicious</dt><dd>{report.suspicious}</dd></div>
+        {Boolean(report.segfault) && <div><dt>Segfaults</dt><dd>{report.segfault}</dd></div>}
       </dl>
-      <p className="hint">スコア =（検出 + 時間切れ）÷（全変異 − スキップ）</p>
+      <p className="hint">Score = (killed + timed out) ÷ (total mutants − skipped)</p>
     </>
   );
 }
@@ -100,38 +100,38 @@ export function Testing({ project, python, busy, setBusy, analysis }: JobProps &
       <div className="page-heading">
         <div>
           <h2>{analysis ? "Evaluation" : "Execution"}</h2>
-          <p>{analysis ? "行・分岐カバレッジと、テストがコードの変化を検出する割合を計測します。" : "選択したプロジェクトで pytest を実行します。"}</p>
+          <p>{analysis ? "Measure line coverage, branch coverage, and the mutation score." : "Run pytest for the selected project."}</p>
         </div>
         <div className="actions">
           {analysis ? (
             <>
-              <button className="primary" disabled={disabled} onClick={() => run("coverage")}>カバレッジを計測</button>
-              <button disabled={disabled} onClick={() => run("mutation")}>ミューテーションを計測</button>
+              <button className="primary" disabled={disabled} onClick={() => run("coverage")}>Measure coverage</button>
+              <button disabled={disabled} onClick={() => run("mutation")}>Run mutation testing</button>
             </>
-          ) : <button className="primary" disabled={disabled} onClick={() => run("pytest")}>pytest を実行</button>}
+          ) : <button className="primary" disabled={disabled} onClick={() => run("pytest")}>Run pytest</button>}
         </div>
       </div>
-      {running && <p role="status" className="notice">実行中… 完了すると結果が表示されます。</p>}
+      {running && <p role="status" className="notice">Running… Results will appear when the run finishes.</p>}
       {error && <p role="alert" className="error">{error}</p>}
       {last ? (
         <section className="panel result">
-          <h2>{{ pytest: "pytest の結果", coverage: "カバレッジ結果", mutation: "ミューテーション結果" }[last.mode]}</h2>
+          <h2>{{ pytest: "pytest results", coverage: "Coverage results", mutation: "Mutation results" }[last.mode]}</h2>
           <p className={last.result.exit_code === 0 ? "notice" : "error"} role="status">
-            {last.result.exit_code === null ? "プロセスが強制終了しました"
-              : last.mode === "pytest" && last.result.exit_code === 5 ? "テストが見つかりませんでした"
-              : last.result.exit_code === 0 ? "正常終了" : `終了コード ${last.result.exit_code}`}
-            {" · "}{(last.result.elapsed_ms / 1000).toFixed(1)} 秒
+            {last.result.exit_code === null ? "Process terminated"
+              : last.mode === "pytest" && last.result.exit_code === 5 ? "No tests found"
+              : last.result.exit_code === 0 ? "Completed successfully" : `Exit code ${last.result.exit_code}`}
+            {" · "}{(last.result.elapsed_ms / 1000).toFixed(1)} s
           </p>
           {last.result.report_error && <p role="alert" className="error">{last.result.report_error}</p>}
           {last.result.report && ("totals" in last.result.report
             ? <Coverage report={last.result.report} />
             : <Mutation report={last.result.report} />)}
-          <h3>出力ログ</h3>
-          <pre className="log">{last.result.log.trim() || "出力なし"}</pre>
+          <h3>Output log</h3>
+          <pre className="log">{last.result.log.trim() || "No output"}</pre>
         </section>
       ) : !running && !error && (
         <div className="panel empty">
-          {!project ? "プロジェクトを選択してください。" : !python.trim() ? "Python 実行ファイルを指定してください。" : "実行結果がここに表示されます。"}
+          {!project ? "Select a project to get started." : !python.trim() ? "Select a Python executable." : "Results will appear here."}
         </div>
       )}
     </>

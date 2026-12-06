@@ -1,40 +1,35 @@
 # stas
 
-Python プロジェクト向けのデスクトップテスト支援アプリです。Tauri と React を使い、ローカル LLM での pytest テスト生成、テスト実行、品質解析をひとつの画面で扱います。
+stas is a desktop app for generating, running, and evaluating pytest tests. It uses Tauri and React, with a local language model for test generation.
 
-## セットアップ
+## Setup
 
-macOS を対象に、Node.js、npm、Rust、Xcode Command Line Tools、Python 3.10 以上、curl を用意します。
+On macOS, install Node.js, npm, Rust, Xcode Command Line Tools, Python 3.10 or later, and curl.
 
 ```sh
 npm ci
 brew install llama.cpp
-```
-
-アプリを起動します。
-
-```sh
 npm run tauri dev
 ```
 
-生成には `qwen3.5-9b-Q4_K_M.gguf` が必要です。`models/` に配置するか、アプリの **Generation** でファイルを選択してください。モデルは Git 管理の対象外です。[llama.cpp の公式バイナリ](https://github.com/ggml-org/llama.cpp/releases)を使う場合は、同じ画面で `llama-server` の実行ファイルを選択できます。
+Test generation requires `qwen3.5-9b-Q4_K_M.gguf`. Place it in `models/` or select it in **Generation**. The model file is excluded from Git. You can also select the `llama-server` executable in **Generation** if you installed it from the [official llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases).
 
-対象プロジェクトの Python 仮想環境に、プロジェクト固有の依存関係とテストツールをインストールします。
+In your Python project, install its dependencies and the test tools in a virtual environment.
 
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install 'pytest>=8,<9' 'pytest-cov>=6,<8' 'mutmut==3.8.1'
 ```
 
-## 使い方
+## Usage
 
-1. **Generation** で `llama-server` とモデルのパスを確認し、**Start** を押します。「生成可能」が表示されるとテストを生成できます。**Stop** またはアプリの終了でサーバーを停止します。**Execution** と **Evaluation** はサーバーを起動せずに利用できます。
-2. **プロジェクト** と **Python 実行ファイル** を設定します。既定の候補はプロジェクトの `.venv/bin/python` です。
-3. **Generation** では Python ファイルやフォルダを複数選択できます。フォルダは再帰的に探索し、同じファイルは一度だけ生成対象になります。UTF-8 で各 24 KiB までの Python ソースをローカルモデルに送ります。下書きを確認・編集してから保存します。保存時に Python の構文をチェックし、指定した保存先がすでに存在する場合は別のファイル名を指定できます。通常の pytest 検出規則に合わせて `test_…_generated.py` を提案します。
-4. **Execution** ではプロジェクトルートから pytest を起動し、各テストの結果、失敗内容、終了コード、所要時間を表示します。生成したテストを含めるには、pytest が探索するディレクトリに保存してください。Python は選択したプロジェクトのコードを実行するため、実行するプロジェクトと生成したテストの内容を事前に確認してください。
-5. **Evaluation** では、pytest-cov による行・分岐カバレッジと、mutmut によるミューテーションスコアを個別に計測します。結果はアプリを開いている間に確認できます。mutmut は対象プロジェクトに `mutants/` を作り、再計測時に利用します。スコアは `(検出 + 時間切れ) / (全変異 − スキップ)` です。分母が 0 のときは `—` と表示します。
+1. In **Generation**, check the `llama-server` executable and model paths, then click **Start**. When the status reads **Ready**, you can generate tests. Click **Stop** or quit the app to shut down the server. **Execution** and **Evaluation** work without the model server.
+2. Select the **Project** and **Python executable**. The app suggests `.venv/bin/python` inside the selected project.
+3. In **Generation**, select one or more Python files or directories. The app searches directories recursively and processes each file once. It sends UTF-8 Python source files of up to 24 KiB each to the local model. Review and edit the draft before saving. The app checks Python syntax before saving a new file and suggests the pytest-compatible name `test_…_generated.py`. If the destination already exists, choose a different name.
+4. In **Execution**, run pytest from the project root and review individual test results, failures, the exit code, and the elapsed time. Save generated tests in a directory pytest searches. Review generated tests and project code before running them.
+5. In **Evaluation**, measure line and branch coverage with pytest-cov or run mutation testing with mutmut. Results are available while the app is open. mutmut creates and reuses a `mutants/` directory in the project. The mutation score is `(killed + timed out) / (total mutants − skipped)`. A dash indicates that the denominator is zero.
 
-`src/パッケージ名/` と `tests/` を持つプロジェクトの `pyproject.toml` 設定例です。既存設定に追記する場合は同じセクションを統合してください。pytest が対象パッケージを import できるよう、必要に応じてプロジェクトを仮想環境にインストールするか、`pythonpath` を設定します。
+The following `pyproject.toml` example assumes a project with a package under `src/` and tests under `tests/`. Merge these settings into any existing sections. To make the package importable in pytest, install it in the project's virtual environment or configure `pythonpath`.
 
 ```toml
 [tool.pytest.ini_options]
@@ -49,12 +44,12 @@ source_paths = ["src/"]
 pytest_add_cli_args_test_selection = ["tests/"]
 ```
 
-## 開発
+## Development
 
-- `src/` はプロジェクト設定、生成下書き、実行・解析結果を表示する React UI です。
-- `src-tauri/src/generation.rs` は対象ファイルの探索、ループバック API での生成、Python の構文チェックと新規保存を処理します。
-- `src-tauri/src/model_server.rs` はループバックでのモデルサーバー起動、状態確認、停止を管理します。
-- `src-tauri/src/testing.rs` は pytest、pytest-cov、mutmut の起動とレポートの読み込みを担当します。
+- `src/` contains the React UI for project settings, generated drafts, test execution, and evaluation.
+- `src-tauri/src/generation.rs` discovers source files, calls the local model API, validates Python syntax, and saves new test files.
+- `src-tauri/src/model_server.rs` manages the model server on the loopback interface.
+- `src-tauri/src/testing.rs` runs pytest, pytest-cov, and mutmut and reads their reports.
 
 ```sh
 npm run build

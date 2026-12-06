@@ -59,17 +59,17 @@ pub async fn discover_sources(paths: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
 
 fn generate(path: PathBuf, project: PathBuf) -> Result<String> {
     if !is_python_source(&path) || !path.is_file() {
-        return Err("対象の Python ソースファイルを選択してください。".into());
+        return Err("Select a Python source file.".into());
     }
     let mut source = Vec::new();
     fs::File::open(&path)
         .and_then(|file| file.take(MAX_SOURCE_BYTES + 1).read_to_end(&mut source))
         .map_err(|e| e.to_string())?;
     if source.len() as u64 > MAX_SOURCE_BYTES {
-        return Err("このファイルは生成対象の上限（24 KiB）を超えています。".into());
+        return Err("This file exceeds the 24 KiB limit for generation.".into());
     }
     let source =
-        String::from_utf8(source).map_err(|_| "UTF-8 の Python ソースを選択してください。")?;
+        String::from_utf8(source).map_err(|_| "Select a UTF-8 encoded Python source file.")?;
     let relative = path.strip_prefix(&project).unwrap_or(&path);
     let request = json!({
         "model": crate::model_server::MODEL_ALIAS,
@@ -111,7 +111,7 @@ fn generate(path: PathBuf, project: PathBuf) -> Result<String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("curl を起動できません: {e}"))?;
+        .map_err(|e| format!("Could not start curl ({e})."))?;
     let input = child
         .stdin
         .take()
@@ -122,18 +122,18 @@ fn generate(path: PathBuf, project: PathBuf) -> Result<String> {
         let detail = String::from_utf8_lossy(&output.stdout);
         let error = String::from_utf8_lossy(&output.stderr);
         return Err(format!(
-            "ローカルモデルの生成に失敗しました。モデルサーバーの状態を確認してください。\n{error}{detail}"
+            "Local generation failed. Check the model server status.\n{error}{detail}"
         ));
     }
     input.map_err(|e| e.to_string())?;
     let body: Value = serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())?;
     let choice = &body["choices"][0];
     if choice["finish_reason"] != "stop" {
-        return Err("モデルがテストコードを最後まで生成できませんでした。".into());
+        return Err("The model did not finish generating the test code.".into());
     }
     let content = choice["message"]["content"]
         .as_str()
-        .ok_or("モデルからテストコードが返りませんでした。")?;
+        .ok_or("The model did not return test code.")?;
     let code = content.trim();
     let code = code
         .strip_prefix("```python\n")
@@ -141,7 +141,7 @@ fn generate(path: PathBuf, project: PathBuf) -> Result<String> {
         .and_then(|body| body.strip_suffix("\n```"))
         .unwrap_or(code);
     if code.trim().is_empty() {
-        return Err("生成結果が空です。".into());
+        return Err("The generated output is empty.".into());
     }
     Ok(format!("{code}\n"))
 }
@@ -156,12 +156,12 @@ pub fn suggest_test_path(path: PathBuf, project: PathBuf) -> Result<PathBuf> {
     let stem = path
         .file_stem()
         .and_then(|name| name.to_str())
-        .ok_or("ファイル名を取得できません。")?;
+        .ok_or("Could not determine the filename.")?;
     let root = if project.is_dir() {
         project
     } else {
         path.parent()
-            .ok_or("親フォルダを取得できません。")?
+            .ok_or("Could not determine the parent directory.")?
             .to_owned()
     };
     let directory = ["tests", "test"]
@@ -176,7 +176,7 @@ pub fn suggest_test_path(path: PathBuf, project: PathBuf) -> Result<PathBuf> {
 pub async fn save_test(path: PathBuf, code: String, python: PathBuf) -> Result<()> {
     crate::worker(move || {
         if path.extension().is_none_or(|ext| ext != "py") || code.trim().is_empty() {
-            return Err("空でない Python コードと .py の保存先を指定してください。".into());
+            return Err("Provide Python code and a destination ending in .py.".into());
         }
         let mut child = Command::new(crate::testing::python_path(&python)?)
             .args([
@@ -189,7 +189,7 @@ pub async fn save_test(path: PathBuf, code: String, python: PathBuf) -> Result<(
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|e| format!("Python を起動できません: {e}"))?;
+            .map_err(|e| format!("Could not start Python ({e})."))?;
         let input = child
             .stdin
             .take()
@@ -198,7 +198,7 @@ pub async fn save_test(path: PathBuf, code: String, python: PathBuf) -> Result<(
         let output = child.wait_with_output().map_err(|e| e.to_string())?;
         if !output.status.success() {
             return Err(format!(
-                "Python の構文を確認してください。\n{}",
+                "Check the Python syntax.\n{}",
                 String::from_utf8_lossy(&output.stderr)
             ));
         }
@@ -208,11 +208,11 @@ pub async fn save_test(path: PathBuf, code: String, python: PathBuf) -> Result<(
             .write(true)
             .create_new(true)
             .open(&path)
-            .map_err(|e| format!("{} に保存できません: {e}", path.display()))?;
+            .map_err(|e| format!("Could not save {} ({e}).", path.display()))?;
         if let Err(error) = file.write_all(code.as_bytes()) {
             drop(file);
             let _ = fs::remove_file(&path);
-            return Err(format!("{} に書き込めません: {error}", path.display()));
+            return Err(format!("Could not write to {} ({error}).", path.display()));
         }
         Ok(())
     })
