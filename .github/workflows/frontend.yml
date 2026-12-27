@@ -1,7 +1,7 @@
 name: Frontend CI
 on:
   push:
-    branches: [main]
+    branches: [main, ci/report6-validation]
   pull_request:
     branches: [main]
 permissions:
