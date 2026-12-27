@@ -51,7 +51,7 @@ export default function App() {
         <nav aria-label="Main navigation">
           {tabs.map(({ id, label }) =>
             <button key={id} className={tab === id ? "active" : ""} aria-current={tab === id ? "page" : undefined}
-              onClick={() => setTab(id)}>{label}</button>
+              onClick={() => { setTab(id); setPython(""); }}>{label}</button>
           )}
         </nav>
       </header>
