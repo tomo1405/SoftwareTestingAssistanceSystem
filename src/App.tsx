@@ -18,7 +18,7 @@ export default function App() {
   const [server, setServer] = useState<ServerStatus>({ state: "stopped" });
   const [project, setProject] = useState("");
   const [python, setPython] = useState("");
-  const [busy, setBusy] = useState(0);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   async function chooseProject() {
